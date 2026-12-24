@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tel-extraction"
+version = "1.0.0"
+description = "Archive Telegram channels you follow into a searchable offline page"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "tel_extraction/viewer/VAZIRMATN-LICENSE.txt"]
+authors = [{ name = "Ali Asghar Jalalieh" }]
+requires-python = ">=3.10"
+dependencies = ["telethon>=1.40,<2", "python-socks[asyncio]>=2.7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.12"]
+
+[project.scripts]
+tel-extraction = "tel_extraction.cli:main"
+
+[project.urls]
+Source = "https://github.com/OS-Jalal/tel_extraction"
+
+[tool.hatch.build.targets.wheel]
+packages = ["tel_extraction"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "PTH"]

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>آرشیو</title>
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1 id="title"></h1>
+    <p id="about"></p>
+  </div>
+  <form id="search" role="search">
+    <label for="q">جستجو در پیام‌ها</label>
+    <input id="q" type="search" autocomplete="off" dir="auto">
+  </form>
+  <div id="kinds" role="group" aria-label="نوع پیام"></div>
+</header>
+<nav id="months" aria-label="ماه‌ها"></nav>
+<main>
+  <p id="count" role="status"></p>
+  <div id="list"></div>
+</main>
+<noscript>برای دیدن آرشیو، جاوااسکریپت مرورگر را روشن کن.</noscript>
+<script src="data.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

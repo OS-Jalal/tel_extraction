@@ -1,0 +1,60 @@
+@font-face { font-family: Vazirmatn; src: url(vazirmatn-arabic.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+200C-200E, U+2010-2011, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: Vazirmatn; src: url(vazirmatn-latin.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0000-00FF, U+2000-200B, U+2012-206F, U+20AC; }
+
+/* a card index: a drawer of month tabs on the side, plain cards beside it */
+:root { --desk: #dfe6e4; --card: #fbfcfb; --ink: #1c2f33; --soft: #536a6d; --line: #b9c8c6; --tab: #1f6f78; --on-tab: #fff; --mark: #ffd866; --mark-ink: #1c2f33; }
+@media (prefers-color-scheme: dark) {
+  :root { --desk: #14282c; --card: #1d363b; --ink: #e6efed; --soft: #a3bab9; --line: #37565b; --tab: #7fd0cf; --on-tab: #10272b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--desk); color: var(--ink); font: 400 1rem/1.85 Vazirmatn, Tahoma, sans-serif; display: grid; grid-template: auto 1fr / 13rem minmax(0, 1fr); min-height: 100vh; }
+a { color: var(--tab); overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid var(--tab); outline-offset: 2px; }
+
+header { grid-column: 1 / -1; position: sticky; top: 0; z-index: 2; background: var(--card); border-bottom: 1px solid var(--line); padding: 0.75rem 1.5rem; display: grid; grid-template-columns: 1fr minmax(12rem, 22rem); gap: 0.5rem 2rem; align-items: end; }
+h1 { font-size: 1.35rem; font-weight: 800; line-height: 1.4; margin: 0; }
+#about, #count { margin: 0; color: var(--soft); font-size: 0.875rem; }
+#search label { display: block; font-size: 0.8125rem; color: var(--soft); }
+#q { width: 100%; font: inherit; color: inherit; background: var(--desk); border: 1px solid var(--soft); border-radius: 4px; padding: 0.3rem 0.7rem; }
+#kinds { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+#kinds button { font: inherit; font-size: 0.9375rem; color: var(--soft); background: none; border: 0; border-bottom: 3px solid transparent; padding: 0.25rem 0; min-height: 2.5rem; cursor: pointer; }
+#kinds button[aria-pressed="true"] { color: var(--ink); font-weight: 700; border-color: var(--tab); }
+
+#months { position: sticky; top: var(--head, 8rem); align-self: start; max-height: calc(100vh - var(--head, 8rem)); overflow-y: auto; padding: 1.25rem 0 2rem 0.75rem; }
+#months h2 { font-size: 1rem; margin: 1rem 1.5rem 0.25rem 0; }
+#months button { position: relative; display: flex; justify-content: space-between; width: 100%; min-height: 2.5rem; align-items: center; font: inherit; font-size: 0.9375rem; color: inherit; background: var(--card); border: 1px solid var(--line); border-inline-start: 0; border-start-end-radius: 10px; border-end-end-radius: 10px; margin-top: -1px; padding: 0 1.5rem 0 0.75rem; cursor: pointer; }
+#months button span { color: var(--soft); font-size: 0.8125rem; }
+#months button:hover { background: var(--desk); }
+#months button[aria-current] { background: var(--tab); color: var(--on-tab); font-weight: 700; }
+#months button[aria-current] span { color: inherit; }
+
+main { padding: 1.25rem 1.5rem 4rem; width: min(100%, 47rem); }
+.day { font-size: 0.9375rem; font-weight: 700; margin: 1.75rem 0 0.5rem; }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 0.9rem 1.1rem; margin-bottom: 0.6rem; scroll-margin-top: calc(var(--head, 8rem) + 1rem); }
+article.found { outline: 3px solid var(--tab); }
+article footer, .note { color: var(--soft); font-size: 0.8125rem; }
+article footer { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-top: 0.4rem; }
+.note { margin: 0 0 0.3rem; }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.text .pre { display: block; }
+.text code { font-family: Consolas, monospace; background: var(--desk); padding: 0 0.3em; border-radius: 3px; direction: ltr; unicode-bidi: isolate; }
+.text .quote { display: block; border-inline-start: 3px solid var(--tab); padding-inline-start: 0.8rem; }
+.spoiler { font: inherit; color: transparent; background: var(--soft); border: 0; border-radius: 3px; padding: 0 0.2em; cursor: pointer; }
+mark { background: var(--mark); color: var(--mark-ink); }
+article img, article video { display: block; max-width: 100%; max-height: 32rem; height: auto; margin-bottom: 0.7rem; border-radius: 3px; }
+article audio { display: block; width: 100%; margin-bottom: 0.7rem; }
+.link { font: inherit; background: none; border: 0; padding: 0; color: var(--tab); text-decoration: underline; cursor: pointer; }
+ol { margin: 0.3rem 0; padding-inline-start: 1.5rem; }
+.edge { height: 1px; }
+
+@media (max-width: 720px) {
+  body { display: block; }
+  header { grid-template-columns: minmax(0, 1fr); padding: 0.6rem 1rem; gap: 0.35rem; }
+  #search label { position: absolute; clip-path: inset(50%); }
+  #kinds { flex-wrap: nowrap; overflow-x: auto; }
+  #kinds button { white-space: nowrap; }
+  #months { position: static; max-height: none; display: flex; align-items: center; overflow-x: auto; padding: 0.75rem 1rem 0; gap: 0.4rem; }
+  #months h2 { margin: 0 0.3rem; flex: none; }
+  #months button { flex: none; width: auto; gap: 0.5rem; border: 1px solid var(--line); border-radius: 10px 10px 0 0; padding: 0 0.8rem; }
+  main { padding: 0.75rem 1rem 3rem; }
+}
