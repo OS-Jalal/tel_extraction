@@ -1,7 +1,9 @@
 # tel_extraction
 
 Archive the Telegram channels you follow: messages and files go to your own disk, and you read them in
-an offline page with search and a month index. [فارسی](README.fa.md)
+an offline page with search and a month index.
+
+**[See a sample archive](https://os-jalal.github.io/tel_extraction/)** · [فارسی](README.fa.md)
 
 ![The archive page of a sample channel](docs/page.png)
 
