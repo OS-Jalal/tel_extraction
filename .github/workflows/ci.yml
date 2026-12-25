@@ -25,3 +25,30 @@ jobs:
       - run: ruff check .
       - run: pytest -q
       - run: tel-extraction demo --out site
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: pip install -e .
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run check
+        working-directory: frontend
+      - run: npm test
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - name: The committed page matches its source
+        run: git add -A tel_extraction/web && git diff --cached --exit-code tel_extraction/web
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run e2e
+        working-directory: frontend

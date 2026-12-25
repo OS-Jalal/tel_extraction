@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from telethon import errors, types
 
-from tel_extraction import cli, telegram
+from tel_extraction import cli, demo, telegram
 from tel_extraction.demo import build_demo
 from tel_extraction.export import export, script_json
 from tel_extraction.store import Store
@@ -249,11 +249,37 @@ def test_exports(store, tmp_path):
     assert [json.loads(line)["id"] for line in lines] == [1, 2]
     assert "دوم" in export(store, chat, "txt", tmp_path / "out").read_text(encoding="utf-8")
     page = export(store, chat, "html", tmp_path / "site")
-    data = (page.parent / "data.js").read_text(encoding="utf-8")
-    assert "</script" not in data
-    archive = json.loads(data.removeprefix("window.ARCHIVE=").removesuffix(";\n"))
-    assert archive["messages"][0]["text"] == "</script><b>"
-    assert (page.parent / archive["messages"][0]["media"]["path"]).read_bytes() == b"data"
+    assert "</script" not in (page.parent / "data" / "0.js").read_text(encoding="utf-8")
+    messages = exported(page.parent)
+    assert messages[0]["text"] == "</script><b>"
+    assert (page.parent / messages[0]["media"]["path"]).read_bytes() == b"data"
+
+
+def exported(site) -> list[dict]:
+    """The messages in an exported page's data files, in order."""
+    found = []
+    for i in range(len(list((site / "data").glob("[0-9]*.js")))):
+        text = (site / "data" / f"{i}.js").read_text(encoding="utf-8")
+        found += json.loads(text.removeprefix("window.ARCHIVE.messages.push(...").removesuffix(");\n"))
+    return found
+
+
+def test_large_exports_are_split_and_leave_private_notes_out(store, tmp_path, monkeypatch):
+    monkeypatch.setattr("tel_extraction.export.CHUNK", 2)
+    run_sync(FakeClient(*(message(i) for i in range(1, 6))), store)
+    store.set_mark(CHAT_ID, 1, "private-note", ["private-tag"])
+    store.save_chat(-5, "دوم", None)
+    store.save_message(-5, {"id": 1, "date": "2026-01-01T00:00:00Z", "text": "other"})
+    page = export(store, None, "html", tmp_path / "site")
+    assert len(exported(page.parent)) == 6 and {m["chat_id"] for m in exported(page.parent)} == {CHAT_ID, -5}
+    assert len(list((page.parent / "data").glob("[0-9]*.js"))) == 3
+    everything = "".join(p.read_text(encoding="utf-8") for p in (page.parent / "data").iterdir())
+    assert "private" not in everything
+    html = page.read_text(encoding="utf-8")
+    assert html.index("data/index.js") < html.index("data/2.js") < html.index('src="app.js"')
+    small = next(c for c in store.chats() if c["id"] == -5)
+    export(store, small, "html", tmp_path / "site")  # a smaller export leaves no old pieces
+    assert len(list((page.parent / "data").glob("[0-9]*.js"))) == 1
 
 
 def test_script_json_is_safe():
@@ -274,4 +300,90 @@ def test_command_line(tmp_path, capsys, monkeypatch):
 
 def test_demo_page(tmp_path):
     page = build_demo(tmp_path / "site")
-    assert page.exists() and len(list((tmp_path / "site" / "media").rglob("*.png"))) == 32
+    assert page.exists() and len(list((tmp_path / "site" / "media").rglob("*.png"))) == 46
+
+
+def test_reactions_votes_preview_source_and_topic_are_kept():
+    media = SimpleNamespace(
+        poll=types.Poll(
+            id=1,
+            hash=0,
+            question=types.TextWithEntities("Q", []),
+            answers=[
+                types.PollAnswer(types.TextWithEntities("a", []), b"0"),
+                types.PollAnswer(types.TextWithEntities("b", []), b"1"),
+            ],
+        ),
+        results=types.PollResults(results=[types.PollAnswerVoters(b"1", voters=3)]),
+    )
+    data = telegram.message_data(
+        message(
+            5,
+            poll=media,
+            reactions=types.MessageReactions(
+                results=[
+                    types.ReactionCount(types.ReactionEmoji("👍"), 4),
+                    types.ReactionCount(types.ReactionCustomEmoji(1), 2),
+                ]
+            ),
+            web_preview=SimpleNamespace(
+                url="https://a.test", site_name="A", title="T", description="D" * 500
+            ),
+            forward=SimpleNamespace(from_name=None, chat=CHAT, sender=None),
+            fwd_from=object(),
+            reply_to=types.MessageReplyHeader(forum_topic=True, reply_to_msg_id=9),
+            reply_to_msg_id=9,
+        )
+    )
+    assert data["reactions"] == [["👍", 4], ["✨", 2]]
+    assert data["poll"]["votes"] == [0, 3]
+    assert data["preview"] == {"url": "https://a.test", "site": "A", "title": "T", "description": "D" * 300}
+    assert data["forwarded_from"] == "Sky / کانال"
+    assert data["topic"] == 9 and "reply_to" not in data
+
+
+@pytest.mark.parametrize(
+    ("media", "extra"),
+    [
+        (
+            types.MessageMediaGeo(types.GeoPoint(long=51.4, lat=35.7, access_hash=0)),
+            {"kind": "location", "lat": 35.7, "long": 51.4},
+        ),
+        (
+            types.MessageMediaContact("+98", "Sara", "", "", 0),
+            {"kind": "contact", "title": "Sara", "phone": "+98"},
+        ),
+        (types.MessageMediaDice(4, "🎲"), {"kind": "dice", "title": "🎲", "value": 4}),
+        (types.MessageMediaUnsupported(), {"kind": "other"}),
+    ],
+)
+def test_messages_without_a_file_are_not_empty(media, extra):
+    assert telegram.message_data(message(1, "", media=media))["extra"] == extra
+
+
+def test_progress_is_reported(store):
+    seen = []
+    client = FakeClient(message(1, file=file()), message(2))
+    run_sync(client, store, progress=lambda *step: seen.append(step))
+    assert seen == [("messages", 1, None), ("messages", 2, None), ("files", 0, 1), ("files", 1, 1)]
+
+
+def test_topic_titles_are_saved(store):
+    class Forum(FakeClient):
+        async def __call__(self, request):
+            return SimpleNamespace(topics=[SimpleNamespace(id=9, title="اخبار"), types.ForumTopicDeleted(3)])
+
+    forum = types.Channel(
+        id=77, title="f", photo=types.ChatPhotoEmpty(), date=START, forum=True, megagroup=True
+    )
+    asyncio.run(telegram.sync(Forum(message(1)), store, forum, log=lambda _: None))
+    assert store.topics(CHAT_ID) == [{"id": 9, "title": "اخبار"}]
+
+
+def test_demo_data_shows_every_feature(store):
+    demo.fill(store)
+    assert len(store.chats()) == 3
+    items = [m for chat in store.chats() for m in store.messages(chat["id"])]
+    for key in ("reactions", "album", "preview", "forwarded_from", "extra", "poll", "reply_to", "edited"):
+        assert any(key in m for m in items), key
+    assert store.tags()

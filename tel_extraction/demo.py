@@ -60,6 +60,65 @@ def picture(rng: random.Random, width=640, height=400) -> bytes:
     )
 
 
+OTHERS = (
+    (
+        -1000000000002,
+        "کتاب‌خوانی",
+        "sample_books",
+        [
+            "این هفته فصل سوم را می‌خوانیم. حاشیه‌نویسی یادتان نرود.",
+            "یک جمله از کتاب: آدم با پرسیدن راه، نیمی از آن را رفته است.",
+            "فهرست پیشنهادی تابستان آماده شد.",
+            "جلسه‌ی پرسش و پاسخ امروز ساعت ۶ عصر است.",
+        ],
+    ),
+    (
+        -1000000000003,
+        "آشپزی خانه",
+        "sample_kitchen",
+        [
+            "دستور آش رشته: حبوبات را از شب قبل خیس کنید.",
+            "برای ته‌دیگ سیب‌زمینی، ورقه‌ها را نازک و یک‌اندازه ببرید.",
+            "زعفران دم‌کرده را در یخچال تا سه روز نگه دارید.",
+            "امروز کوکو سبزی با گردو و زرشک.",
+        ],
+    ),
+)
+
+
+def fill_others(store: Store, rng: random.Random) -> None:
+    for chat_id, title, username, posts in OTHERS:
+        store.save_chat(chat_id, title, username)
+        date = datetime(2026, 1, 5, 9, 0, tzinfo=timezone.utc)
+        for i in range(60):
+            date += timedelta(hours=rng.uniform(5, 90))
+            message = {
+                "id": i + 1,
+                "date": date.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "text": posts[i % len(posts)],
+                "views": rng.randrange(40, 900),
+            }
+            if i % 7 == 3:
+                message["forwarded"] = True
+                message["forwarded_from"] = "رصدخانه‌ی محله"
+            if i % 5 == 1:
+                message["reactions"] = [["❤", rng.randrange(2, 60)], ["👏", rng.randrange(1, 30)]]
+            store.save_message(chat_id, message)
+        store.mark_synced(chat_id, date.strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
+def photo(store: Store, message_id: int, data: bytes) -> dict:
+    (store.folder / "media" / str(CHAT_ID) / f"{message_id}.png").write_bytes(data)
+    return {
+        "kind": "photo",
+        "path": f"media/{CHAT_ID}/{message_id}.png",
+        "mime": "image/png",
+        "size": len(data),
+        "width": 640,
+        "height": 400,
+    }
+
+
 def fill(store: Store) -> dict:
     rng = random.Random(7)
     store.save_chat(CHAT_ID, "رصدخانه‌ی محله", "sample_observatory")
@@ -81,17 +140,10 @@ def fill(store: Store) -> dict:
         if post == 0:
             message["entities"] = [["bold", 0, len("امشب ماه در تربیع اول است.")]]
         elif post == 3:
-            name = f"{i + 1}.png"
             data = pictures[(i // len(POSTS)) % len(pictures)]
-            (media / name).write_bytes(data)
-            message["media"] = {
-                "kind": "photo",
-                "path": f"media/{CHAT_ID}/{name}",
-                "mime": "image/png",
-                "size": len(data),
-                "width": 640,
-                "height": 400,
-            }
+            message["media"] = photo(store, i + 1, data)
+            if i // len(POSTS) % 5 == 0:
+                message["album"] = f"a{i}"
         elif post == 4:
             question = message["id"]
         elif post == 5:
@@ -102,6 +154,7 @@ def fill(store: Store) -> dict:
             message["poll"] = {
                 "question": "چند ستاره دیدید؟",
                 "options": ["کمتر از ۶", "۶ یا ۷", "بیشتر از ۷"],
+                "votes": [rng.randrange(5, 40), rng.randrange(20, 90), rng.randrange(3, 25)],
             }
         elif post == 9:
             message["text"] += " فایل برای چاپ A4 است.\nhttps://example.com/sky-map"
@@ -114,11 +167,32 @@ def fill(store: Store) -> dict:
                 "size": 84_000_000,
                 "skipped": "size",
             }
+        if post in (0, 3, 6):
+            message["reactions"] = [["🔭", rng.randrange(3, 90)], ["❤", rng.randrange(1, 40)]]
+        if post == 1 and i % 30 == 1:
+            message["extra"] = {"kind": "location", "title": "بام کتابخانه", "lat": 35.7, "long": 51.4}
+        if post == 2 and i % 20 == 2:
+            message["preview"] = {
+                "url": "https://example.com/binoculars",
+                "site": "example.com",
+                "title": "راهنمای خرید دوربین دوچشمی",
+                "description": "عدد بزرگنمایی و قطر عدسی چه می‌گویند و کدام به کار آسمان می‌آید.",
+            }
         store.save_message(CHAT_ID, message)
+        if message.get("album"):  # an album is several messages that share a group
+            for n in (1, 2):
+                extra = {"id": 1000 + i * 2 + n, "date": message["date"], "text": ""}
+                extra["album"] = message["album"]
+                extra["media"] = photo(store, extra["id"], pictures[(i // len(POSTS) + n) % len(pictures)])
+                store.save_message(CHAT_ID, extra)
+    store.set_mark(CHAT_ID, 3, "پیش از خرید دوباره بخوانم", ["خرید"])
+    store.set_mark(CHAT_ID, 6, "", ["پرسش"])
+    fill_others(store, rng)
     store.mark_synced(CHAT_ID, date.strftime("%Y-%m-%dT%H:%M:%SZ"))
-    return store.chats()[0]
+    return next(c for c in store.chats() if c["id"] == CHAT_ID)
 
 
 def build_demo(out: Path) -> Path:
     with tempfile.TemporaryDirectory() as folder, Store(Path(folder)) as store:
-        return export(store, fill(store), "html", out)
+        fill(store)
+        return export(store, None, "html", out)

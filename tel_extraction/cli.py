@@ -1,15 +1,22 @@
-"""Command line: login, sync, list, export and demo."""
+"""Command line: serve, login, sync, list, export and demo."""
 
 import argparse
 import asyncio
+import getpass
+import os
+import secrets
+import socket
 import sqlite3
 import sys
+import tempfile
+import threading
+import webbrowser
 from pathlib import Path
 
 from telethon import errors
 
-from . import telegram
-from .demo import build_demo
+from . import config, lock, telegram
+from .demo import build_demo, fill
 from .export import FORMATS, export
 from .store import Store
 
@@ -42,6 +49,11 @@ def parser() -> argparse.ArgumentParser:
     network = argparse.ArgumentParser(add_help=False)
     network.add_argument("--proxy", help="for example socks5://127.0.0.1:1080 (default: TG_PROXY)")
 
+    web = commands.add_parser("serve", parents=[folder], help="open the app in your browser")
+    web.add_argument("--port", type=positive, default=8765)
+    web.add_argument("--lan", action="store_true", help="let devices on your network in, with a password")
+    web.add_argument("--demo", action="store_true", help="show sample data, without Telegram")
+    web.add_argument("--no-browser", action="store_true", help="only print the address")
     commands.add_parser("login", parents=[network], help="sign in to Telegram once")
     commands.add_parser("logout", parents=[network], help="end the session and delete its file")
     sync = commands.add_parser("sync", parents=[folder, network], help="save new messages and files")
@@ -57,7 +69,7 @@ def parser() -> argparse.ArgumentParser:
     sync.add_argument("--limit", type=positive, metavar="N", help="stop after N new messages")
     commands.add_parser("list", parents=[folder], help="show what is in the archive")
     out = commands.add_parser("export", parents=[folder], help="write the archive as a page or a file")
-    out.add_argument("chat", nargs="?", help="@name, title or id (needed when there are several)")
+    out.add_argument("chat", nargs="?", help="@name, title or id (the page holds every chat without it)")
     out.add_argument("--format", choices=FORMATS, default="html")
     out.add_argument("--out", type=Path, default=Path("site"), help="output folder (default: site)")
     demo = commands.add_parser("demo", help="build a sample page, without Telegram")
@@ -83,7 +95,8 @@ def pick_chat(store: Store, name: str | None) -> dict:
 
 
 async def online(args) -> None:
-    client = telegram.make_client(args.proxy)
+    held = lock.acquire()
+    client = telegram.make_client(args.proxy, config.load())
     await client.connect()
     try:
         if args.command == "login":
@@ -112,10 +125,52 @@ async def online(args) -> None:
                 )
     finally:
         await client.disconnect()
+        held.close()
+
+
+def lan_address() -> str:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("10.255.255.255", 1))  # sends nothing; only picks the outgoing interface
+            return probe.getsockname()[0]
+        except OSError:
+            return "this-computer"
+
+
+def serve(args) -> None:
+    import uvicorn
+
+    from .server.app import create_app
+
+    password = None
+    if args.lan:
+        password = os.environ.get("TEL_PASSWORD") or getpass.getpass("Password for other devices: ")
+        if len(password) < 8:
+            raise telegram.ArchiveError("The password needs at least 8 characters")
+    with tempfile.TemporaryDirectory() as sample:
+        folder = args.dir
+        if args.demo:
+            folder = Path(sample)
+            with Store(folder) as store:
+                fill(store)
+        token = secrets.token_urlsafe(24)
+        app = create_app(folder, token=token, password=password, demo=args.demo)
+        url = f"http://127.0.0.1:{args.port}/?token={token}"
+        print(f"Open {url}\nStop with Ctrl+C.", flush=True)
+        if args.lan:
+            print(f"Other devices on your network: http://{lan_address()}:{args.port}/")
+            print("The connection is not encrypted. Use this only on a network you trust.", flush=True)
+        if not args.no_browser:
+            threading.Timer(1, webbrowser.open, [url]).start()
+        # the access log would print the token
+        host = "0.0.0.0" if args.lan else "127.0.0.1"
+        uvicorn.run(app, host=host, port=args.port, access_log=False, log_level="warning")
 
 
 def run(args) -> None:
-    if args.command in ("login", "logout", "sync"):
+    if args.command == "serve":
+        serve(args)
+    elif args.command in ("login", "logout", "sync"):
         asyncio.run(online(args))
     elif args.command == "demo":
         print(f"Open {build_demo(args.out)}")
@@ -131,7 +186,10 @@ def run(args) -> None:
                         f"(synced {chat['synced_at'] or 'never'})"
                     )
             else:
-                print(f"Wrote {export(store, pick_chat(store, args.chat), args.format, args.out)}")
+                # the page can hold every chat; the other formats are one chat each
+                everything = args.format == "html" and args.chat is None and store.chats()
+                chat = None if everything else pick_chat(store, args.chat)
+                print(f"Wrote {export(store, chat, args.format, args.out)}")
 
 
 def main(argv: list[str] | None = None) -> int:

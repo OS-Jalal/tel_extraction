@@ -10,9 +10,18 @@ from .store import Store
 
 FORMATS = ("html", "jsonl", "txt")
 HIDDEN = ("key",)
+CHUNK = 2000
+PAGE_FILES = (
+    "app.js",
+    "app.css",
+    "icon.svg",
+    "vazirmatn-arabic.woff2",
+    "vazirmatn-latin.woff2",
+    "VAZIRMATN-LICENSE.txt",
+)
 
 
-def export(store: Store, chat: dict, form: str, out: Path) -> Path:
+def export(store: Store, chat: dict | None, form: str, out: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     return {"html": to_html, "jsonl": to_jsonl, "txt": to_txt}[form](store, chat, out)
 
@@ -23,35 +32,59 @@ def script_json(value) -> str:
     return text.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def to_html(store: Store, chat: dict, out: Path) -> Path:
-    viewer = files("tel_extraction") / "viewer"
-    messages = []
-    for message in store.messages(chat["id"]):
-        media = message.get("media")
-        if media:
-            media = {k: v for k, v in media.items() if k not in HIDDEN}
-            message["media"] = media
-            if media.get("path"):
-                source, target = store.folder / media["path"], out / media["path"]
-                if source.exists() and source.resolve() != target.resolve():
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    if not target.exists() or target.stat().st_size != source.stat().st_size:
-                        shutil.copy2(source, target)
-        messages.append(message)
-    for name in (
-        "viewer.css",
-        "viewer.js",
-        "vazirmatn-arabic.woff2",
-        "vazirmatn-latin.woff2",
-        "VAZIRMATN-LICENSE.txt",
-    ):
-        (out / name).write_bytes((viewer / name).read_bytes())
-    # a script file, because pages opened from disk cannot fetch JSON
-    data = {"chat": {k: chat[k] for k in ("title", "username", "synced_at")}, "messages": messages}
-    (out / "data.js").write_text(f"window.ARCHIVE={script_json(data)};\n", encoding="utf-8")
+def to_html(store: Store, chat: dict | None, out: Path) -> Path:
+    """The app's page with the data inside it, for one chat or all. Marks and notes stay private."""
+    web = files("tel_extraction") / "web"
+    for name in PAGE_FILES:
+        (out / name).write_bytes((web / name).read_bytes())
+    data = out / "data"
+    data.mkdir(exist_ok=True)
+    for old in data.glob("*.js"):
+        old.unlink()
+    chats = [chat] if chat else store.chats()
+    listed = []
+    for c in chats:
+        entry = {k: c[k] for k in ("id", "title", "username", "synced_at", "messages", "last_date")}
+        listed.append(entry | {"topics": store.topics(c["id"])})
+    names = ["index.js"]
+    # script files, because pages opened from disk cannot fetch JSON
+    head = script_json({"chats": listed, "messages": []})
+    (data / "index.js").write_text(f"window.ARCHIVE={head};\n", encoding="utf-8")
+
+    def write(piece: list[dict]) -> None:
+        name = f"{len(names) - 1}.js"
+        text = f"window.ARCHIVE.messages.push(...{script_json(piece)});\n"
+        (data / name).write_text(text, encoding="utf-8")
+        names.append(name)
+
+    piece = []
+    for c in chats:
+        for message in store.messages(c["id"]):
+            piece.append(with_media(store, message, out) | {"chat_id": c["id"]})
+            if len(piece) == CHUNK:
+                write(piece)
+                piece = []
+    if piece:
+        write(piece)
+    scripts = "".join(f'<script src="data/{name}" defer></script>\n' for name in names)
+    html = (web / "index.html").read_text(encoding="utf-8")
     page = out / "index.html"
-    page.write_bytes((viewer / "index.html").read_bytes())
+    page.write_text(html.replace('<script src="app.js"', scripts + '<script src="app.js"'), encoding="utf-8")
     return page
+
+
+def with_media(store: Store, message: dict, out: Path) -> dict:
+    """Copies the message's file beside the page."""
+    media = message.get("media")
+    if media:
+        message["media"] = media = {k: v for k, v in media.items() if k not in HIDDEN}
+        if media.get("path"):
+            source, target = store.folder / media["path"], out / media["path"]
+            if source.exists() and source.resolve() != target.resolve():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if not target.exists() or target.stat().st_size != source.stat().st_size:
+                    shutil.copy2(source, target)
+    return message
 
 
 def file_stem(chat: dict) -> str:

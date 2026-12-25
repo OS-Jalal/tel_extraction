@@ -12,3 +12,7 @@ build/
 *.session-journal
 archive/
 site/
+node_modules/
+test-results/
+playwright-report/
+.superpowers/
