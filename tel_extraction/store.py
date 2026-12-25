@@ -82,6 +82,8 @@ class Query:
                 add("m.folded LIKE ? ESCAPE '\\'", f"%{escaped}%")
         if self.kind == "link":
             add("m.has_link")
+        elif self.kind == "visual":
+            add("m.kind IN ('photo', 'video')")
         elif self.kind != "all":
             add("m.kind = ?", self.kind)
         if self.since:

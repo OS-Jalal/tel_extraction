@@ -106,6 +106,7 @@ def test_filters(store):
     store.set_mark(A, 3, "note", ["مهم"])
     assert texts(store.page(Query(kind="photo"))) == ["x"]
     assert texts(store.page(Query(kind="audio"))) == ["y"]
+    assert texts(store.page(Query(kind="visual"))) == ["x"]
     assert texts(store.page(Query(kind="link"))) == ["http://a.test"]
     assert texts(store.page(Query(since="2026-01-02", until="2026-01-02"))) == ["http://a.test"]
     assert texts(store.page(Query(marked=True))) == ["y"]

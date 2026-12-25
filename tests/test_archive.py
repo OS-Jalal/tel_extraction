@@ -249,11 +249,37 @@ def test_exports(store, tmp_path):
     assert [json.loads(line)["id"] for line in lines] == [1, 2]
     assert "دوم" in export(store, chat, "txt", tmp_path / "out").read_text(encoding="utf-8")
     page = export(store, chat, "html", tmp_path / "site")
-    data = (page.parent / "data.js").read_text(encoding="utf-8")
-    assert "</script" not in data
-    archive = json.loads(data.removeprefix("window.ARCHIVE=").removesuffix(";\n"))
-    assert archive["messages"][0]["text"] == "</script><b>"
-    assert (page.parent / archive["messages"][0]["media"]["path"]).read_bytes() == b"data"
+    assert "</script" not in (page.parent / "data" / "0.js").read_text(encoding="utf-8")
+    messages = exported(page.parent)
+    assert messages[0]["text"] == "</script><b>"
+    assert (page.parent / messages[0]["media"]["path"]).read_bytes() == b"data"
+
+
+def exported(site) -> list[dict]:
+    """The messages in an exported page's data files, in order."""
+    found = []
+    for i in range(len(list((site / "data").glob("[0-9]*.js")))):
+        text = (site / "data" / f"{i}.js").read_text(encoding="utf-8")
+        found += json.loads(text.removeprefix("window.ARCHIVE.messages.push(...").removesuffix(");\n"))
+    return found
+
+
+def test_large_exports_are_split_and_leave_private_notes_out(store, tmp_path, monkeypatch):
+    monkeypatch.setattr("tel_extraction.export.CHUNK", 2)
+    run_sync(FakeClient(*(message(i) for i in range(1, 6))), store)
+    store.set_mark(CHAT_ID, 1, "private-note", ["private-tag"])
+    store.save_chat(-5, "دوم", None)
+    store.save_message(-5, {"id": 1, "date": "2026-01-01T00:00:00Z", "text": "other"})
+    page = export(store, None, "html", tmp_path / "site")
+    assert len(exported(page.parent)) == 6 and {m["chat_id"] for m in exported(page.parent)} == {CHAT_ID, -5}
+    assert len(list((page.parent / "data").glob("[0-9]*.js"))) == 3
+    everything = "".join(p.read_text(encoding="utf-8") for p in (page.parent / "data").iterdir())
+    assert "private" not in everything
+    html = page.read_text(encoding="utf-8")
+    assert html.index("data/index.js") < html.index("data/2.js") < html.index('src="app.js"')
+    small = next(c for c in store.chats() if c["id"] == -5)
+    export(store, small, "html", tmp_path / "site")  # a smaller export leaves no old pieces
+    assert len(list((page.parent / "data").glob("[0-9]*.js"))) == 1
 
 
 def test_script_json_is_safe():

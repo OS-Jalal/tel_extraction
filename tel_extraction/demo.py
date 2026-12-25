@@ -194,4 +194,5 @@ def fill(store: Store) -> dict:
 
 def build_demo(out: Path) -> Path:
     with tempfile.TemporaryDirectory() as folder, Store(Path(folder)) as store:
-        return export(store, fill(store), "html", out)
+        fill(store)
+        return export(store, None, "html", out)

@@ -133,3 +133,10 @@ def test_serve_command(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("TEL_PASSWORD", "long enough")
     assert cli.main(["serve", "--lan", "--no-browser", "--dir", str(tmp_path / "a")]) == 0
     assert ran["host"] == "0.0.0.0"
+
+
+def test_a_reply_carries_what_it_answers(web, folder):
+    with Store(folder) as store:
+        store.save_message(A, {"id": 4, "date": "2026-01-04T10:00:00Z", "text": "answer", "reply_to": 2})
+    reply = web.get("/api/messages").json()["items"][-1]["reply"]
+    assert reply == {"text": "پیام 2", "media": None, "date": "2026-01-02T10:00:00Z"}

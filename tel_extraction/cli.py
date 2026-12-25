@@ -69,7 +69,7 @@ def parser() -> argparse.ArgumentParser:
     sync.add_argument("--limit", type=positive, metavar="N", help="stop after N new messages")
     commands.add_parser("list", parents=[folder], help="show what is in the archive")
     out = commands.add_parser("export", parents=[folder], help="write the archive as a page or a file")
-    out.add_argument("chat", nargs="?", help="@name, title or id (needed when there are several)")
+    out.add_argument("chat", nargs="?", help="@name, title or id (the page holds every chat without it)")
     out.add_argument("--format", choices=FORMATS, default="html")
     out.add_argument("--out", type=Path, default=Path("site"), help="output folder (default: site)")
     demo = commands.add_parser("demo", help="build a sample page, without Telegram")
@@ -186,7 +186,10 @@ def run(args) -> None:
                         f"(synced {chat['synced_at'] or 'never'})"
                     )
             else:
-                print(f"Wrote {export(store, pick_chat(store, args.chat), args.format, args.out)}")
+                # the page can hold every chat; the other formats are one chat each
+                everything = args.format == "html" and args.chat is None and store.chats()
+                chat = None if everything else pick_chat(store, args.chat)
+                print(f"Wrote {export(store, chat, args.format, args.out)}")
 
 
 def main(argv: list[str] | None = None) -> int:

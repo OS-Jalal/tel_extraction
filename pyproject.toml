@@ -8,7 +8,7 @@ version = "2.0.0"
 description = "Archive Telegram channels you follow into a searchable offline page"
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE", "tel_extraction/viewer/VAZIRMATN-LICENSE.txt"]
+license-files = ["LICENSE", "tel_extraction/web/VAZIRMATN-LICENSE.txt"]
 authors = [{ name = "Ali Asghar Jalalieh" }]
 requires-python = ">=3.10"
 dependencies = [

@@ -40,7 +40,7 @@ Archive = Annotated[Store, Depends(open_store)]
 def filters(
     chat: int | None = None,
     q: str = "",
-    kind: Literal["all", "photo", "video", "audio", "file", "link"] = "all",
+    kind: Literal["all", "photo", "video", "visual", "audio", "file", "link"] = "all",
     since: str | None = None,
     until: str | None = None,
     marked: bool = False,
@@ -107,7 +107,8 @@ def messages(
             parent = store.message(item["chat_id"], item["reply_to"])
             if parent:
                 words = parent.get("text", "")[:80]
-                item["reply"] = {"text": words, "media": (parent.get("media") or {}).get("kind")}
+                media = (parent.get("media") or {}).get("kind")
+                item["reply"] = {"text": words, "media": media, "date": parent["date"]}
     return page
 
 
