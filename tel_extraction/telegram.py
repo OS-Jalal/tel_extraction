@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from telethon import TelegramClient, errors, types, utils
+from telethon import TelegramClient, errors, functions, types, utils
+from telethon.tl.tlobject import TLObject
 
 from .store import Store
 
@@ -117,6 +118,12 @@ def media_info(message) -> dict | None:
 
 def message_data(message) -> dict:
     """The parts of a message worth keeping, as plain JSON values."""
+    reply_to, topic = message.reply_to_msg_id, None
+    header = getattr(message, "reply_to", None)
+    if getattr(header, "forum_topic", False):
+        topic = header.reply_to_top_id or header.reply_to_msg_id
+        if reply_to == topic:  # a plain message of the topic, not an answer to anything
+            reply_to = None
     data = {
         "id": message.id,
         "date": iso(message.date),
@@ -134,21 +141,92 @@ def message_data(message) -> dict:
             if type(e) in ENTITIES
         ],
         "sender": message.post_author or (utils.get_display_name(message.sender) if message.sender else None),
-        "reply_to": message.reply_to_msg_id,
+        "reply_to": reply_to,
+        "topic": topic,
         "forwarded": bool(message.fwd_from),
+        "forwarded_from": forward_source(getattr(message, "forward", None)),
         "views": message.views,
         "album": str(message.grouped_id) if message.grouped_id else None,
+        "reactions": reaction_counts(getattr(message, "reactions", None)),
         "poll": poll_info(message.poll),
+        "preview": preview_info(getattr(message, "web_preview", None)),
+        "extra": extra_info(message.media),
         "media": media_info(message),
     }
     return {k: v for k, v in data.items() if v not in (None, [], False) or k == "text"}
+
+
+def forward_source(forward) -> str | None:
+    if not forward:
+        return None
+    origin = forward.chat or forward.sender
+    return forward.from_name or (utils.get_display_name(origin) if origin else None) or None
+
+
+def reaction_counts(reactions) -> list | None:
+    if not reactions:
+        return None
+    # custom emoji are images of their own; one sign stands for them
+    return [[getattr(r.reaction, "emoticon", "✨"), r.count] for r in reactions.results]
+
+
+def preview_info(page) -> dict | None:
+    if not page or not getattr(page, "url", None):
+        return None
+    info = {"url": page.url, "site": page.site_name, "title": page.title, "description": page.description}
+    if info["description"]:
+        info["description"] = info["description"][:300]
+    return {k: v for k, v in info.items() if v}
+
+
+def extra_info(media) -> dict | None:
+    """What a message holds besides text and files."""
+    if isinstance(media, types.MessageMediaGeo | types.MessageMediaGeoLive | types.MessageMediaVenue):
+        info = {"kind": "location"}
+        if isinstance(media.geo, types.GeoPoint):
+            info.update(lat=media.geo.lat, long=media.geo.long)
+        if isinstance(media, types.MessageMediaVenue):
+            info["title"] = media.title
+        return info
+    if isinstance(media, types.MessageMediaContact):
+        name = f"{media.first_name} {media.last_name}".strip()
+        return {"kind": "contact", "title": name, "phone": media.phone_number}
+    if isinstance(media, types.MessageMediaDice):
+        return {"kind": "dice", "title": media.emoticon, "value": media.value}
+    known = types.MessageMediaEmpty | types.MessageMediaPhoto | types.MessageMediaDocument
+    known |= types.MessageMediaWebPage | types.MessageMediaPoll
+    if isinstance(media, TLObject) and not isinstance(media, known):
+        return {"kind": "other"}
+    return None
 
 
 def poll_info(media) -> dict | None:
     if not media:
         return None
     text = lambda value: getattr(value, "text", value)  # noqa: E731 - newer layers wrap the text
-    return {"question": text(media.poll.question), "options": [text(a.text) for a in media.poll.answers]}
+    info = {"question": text(media.poll.question), "options": [text(a.text) for a in media.poll.answers]}
+    results = getattr(media, "results", None)
+    if results and results.results:
+        voters = {r.option: r.voters or 0 for r in results.results}
+        info["votes"] = [voters.get(a.option, 0) for a in media.poll.answers]
+    return info
+
+
+async def save_topics(client, store: Store, chat, chat_id: int, log) -> None:
+    """Names of a forum group's topics. The archive works without them, so failing is not fatal."""
+    request = functions.messages.GetForumTopicsRequest(
+        peer=chat, offset_date=None, offset_id=0, offset_topic=0, limit=100
+    )
+    try:
+        result = await client(request)
+    except errors.FloodWaitError:
+        raise
+    except errors.RPCError as error:
+        log(f"Topic names could not be read: {error}")
+        return
+    for topic in result.topics:
+        if getattr(topic, "title", None):
+            store.save_topic(chat_id, topic.id, topic.title)
 
 
 def media_name(message) -> str:
@@ -160,7 +238,17 @@ def media_name(message) -> str:
 
 
 async def sync(
-    client, store: Store, chat, *, media=True, max_size=None, refresh=0, limit=None, retry=False, log=print
+    client,
+    store: Store,
+    chat,
+    *,
+    media=True,
+    max_size=None,
+    refresh=0,
+    limit=None,
+    retry=False,
+    log=print,
+    progress=None,
 ) -> int:
     """Saves messages newer than the last saved one, oldest first, then the files still missing.
 
@@ -168,6 +256,9 @@ async def sync(
     """
     chat_id = utils.get_peer_id(chat)
     store.save_chat(chat_id, chat.title, getattr(chat, "username", None))
+    progress = progress or (lambda stage, done, total: None)
+    if getattr(chat, "forum", False):
+        await save_topics(client, store, chat, chat_id, log)
     newest = store.last_id(chat_id)
     start = store.id_before_newest(chat_id, refresh) if refresh else newest
     if refresh and limit:
@@ -178,24 +269,32 @@ async def sync(
             continue
         store.save_message(chat_id, message_data(message))
         added += message.id > newest
+        progress("messages", added, None)
         if added and added % 500 == 0:
             log(f"{added} new messages, up to {iso(message.date)[:10]}")
     log(f"{added} new messages")
     if media:
-        await sync_media(client, store, chat, chat_id, max_size=max_size, retry=retry, log=log)
+        await sync_media(
+            client, store, chat, chat_id, max_size=max_size, retry=retry, log=log, progress=progress
+        )
     store.mark_synced(chat_id, iso(datetime.now(timezone.utc)))
     return added
 
 
-async def sync_media(client, store, chat, chat_id, *, max_size, retry, log) -> None:
+async def sync_media(client, store, chat, chat_id, *, max_size, retry, log, progress) -> None:
     waiting = store.media_waiting(chat_id, retry_skipped=retry)
     folder = store.folder / "media" / str(chat_id)
     folder.mkdir(parents=True, exist_ok=True)
-    saved = 0
+    saved = handled = 0
+    if waiting:
+        progress("files", 0, len(waiting))
     for i in range(0, len(waiting), BATCH):
         ids = waiting[i : i + BATCH]
         # file references expire, so messages are read again just before the download
         for message_id, message in zip(ids, await client.get_messages(chat, ids=ids), strict=True):
+            if handled:
+                progress("files", handled, len(waiting))
+            handled += 1
             if not message or not message.file:
                 store.set_media(chat_id, message_id, skipped="deleted")
                 continue
@@ -226,4 +325,5 @@ async def sync_media(client, store, chat, chat_id, *, max_size, retry, log) -> N
             if saved % 25 == 0:
                 log(f"{saved} of {len(waiting)} files")
     if waiting:
+        progress("files", len(waiting), len(waiting))
         log(f"{saved} files saved, {len(store.media_waiting(chat_id))} still waiting")

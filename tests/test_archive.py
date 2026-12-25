@@ -275,3 +275,80 @@ def test_command_line(tmp_path, capsys, monkeypatch):
 def test_demo_page(tmp_path):
     page = build_demo(tmp_path / "site")
     assert page.exists() and len(list((tmp_path / "site" / "media").rglob("*.png"))) == 32
+
+
+def test_reactions_votes_preview_source_and_topic_are_kept():
+    media = SimpleNamespace(
+        poll=types.Poll(
+            id=1,
+            hash=0,
+            question=types.TextWithEntities("Q", []),
+            answers=[
+                types.PollAnswer(types.TextWithEntities("a", []), b"0"),
+                types.PollAnswer(types.TextWithEntities("b", []), b"1"),
+            ],
+        ),
+        results=types.PollResults(results=[types.PollAnswerVoters(b"1", voters=3)]),
+    )
+    data = telegram.message_data(
+        message(
+            5,
+            poll=media,
+            reactions=types.MessageReactions(
+                results=[
+                    types.ReactionCount(types.ReactionEmoji("👍"), 4),
+                    types.ReactionCount(types.ReactionCustomEmoji(1), 2),
+                ]
+            ),
+            web_preview=SimpleNamespace(
+                url="https://a.test", site_name="A", title="T", description="D" * 500
+            ),
+            forward=SimpleNamespace(from_name=None, chat=CHAT, sender=None),
+            fwd_from=object(),
+            reply_to=types.MessageReplyHeader(forum_topic=True, reply_to_msg_id=9),
+            reply_to_msg_id=9,
+        )
+    )
+    assert data["reactions"] == [["👍", 4], ["✨", 2]]
+    assert data["poll"]["votes"] == [0, 3]
+    assert data["preview"] == {"url": "https://a.test", "site": "A", "title": "T", "description": "D" * 300}
+    assert data["forwarded_from"] == "Sky / کانال"
+    assert data["topic"] == 9 and "reply_to" not in data
+
+
+@pytest.mark.parametrize(
+    ("media", "extra"),
+    [
+        (
+            types.MessageMediaGeo(types.GeoPoint(long=51.4, lat=35.7, access_hash=0)),
+            {"kind": "location", "lat": 35.7, "long": 51.4},
+        ),
+        (
+            types.MessageMediaContact("+98", "Sara", "", "", 0),
+            {"kind": "contact", "title": "Sara", "phone": "+98"},
+        ),
+        (types.MessageMediaDice(4, "🎲"), {"kind": "dice", "title": "🎲", "value": 4}),
+        (types.MessageMediaUnsupported(), {"kind": "other"}),
+    ],
+)
+def test_messages_without_a_file_are_not_empty(media, extra):
+    assert telegram.message_data(message(1, "", media=media))["extra"] == extra
+
+
+def test_progress_is_reported(store):
+    seen = []
+    client = FakeClient(message(1, file=file()), message(2))
+    run_sync(client, store, progress=lambda *step: seen.append(step))
+    assert seen == [("messages", 1, None), ("messages", 2, None), ("files", 0, 1), ("files", 1, 1)]
+
+
+def test_topic_titles_are_saved(store):
+    class Forum(FakeClient):
+        async def __call__(self, request):
+            return SimpleNamespace(topics=[SimpleNamespace(id=9, title="اخبار"), types.ForumTopicDeleted(3)])
+
+    forum = types.Channel(
+        id=77, title="f", photo=types.ChatPhotoEmpty(), date=START, forum=True, megagroup=True
+    )
+    asyncio.run(telegram.sync(Forum(message(1)), store, forum, log=lambda _: None))
+    assert store.topics(CHAT_ID) == [{"id": 9, "title": "اخبار"}]
