@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from telethon import errors, types
 
-from tel_extraction import cli, telegram
+from tel_extraction import cli, demo, telegram
 from tel_extraction.demo import build_demo
 from tel_extraction.export import export, script_json
 from tel_extraction.store import Store
@@ -274,7 +274,7 @@ def test_command_line(tmp_path, capsys, monkeypatch):
 
 def test_demo_page(tmp_path):
     page = build_demo(tmp_path / "site")
-    assert page.exists() and len(list((tmp_path / "site" / "media").rglob("*.png"))) == 32
+    assert page.exists() and len(list((tmp_path / "site" / "media").rglob("*.png"))) == 46
 
 
 def test_reactions_votes_preview_source_and_topic_are_kept():
@@ -352,3 +352,12 @@ def test_topic_titles_are_saved(store):
     )
     asyncio.run(telegram.sync(Forum(message(1)), store, forum, log=lambda _: None))
     assert store.topics(CHAT_ID) == [{"id": 9, "title": "اخبار"}]
+
+
+def test_demo_data_shows_every_feature(store):
+    demo.fill(store)
+    assert len(store.chats()) == 3
+    items = [m for chat in store.chats() for m in store.messages(chat["id"])]
+    for key in ("reactions", "album", "preview", "forwarded_from", "extra", "poll", "reply_to", "edited"):
+        assert any(key in m for m in items), key
+    assert store.tags()
