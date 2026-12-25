@@ -116,3 +116,20 @@ def test_guessing_the_password_is_slowed(folder):
 def test_without_a_password_login_is_closed(folder):
     with client(folder) as web:
         assert web.post("/api/login", json={"password": ""}).status_code == 401
+
+
+def test_serve_command(tmp_path, monkeypatch, capsys):
+    import uvicorn
+
+    from tel_extraction import cli
+
+    ran = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **options: ran.update(options, app=app))
+    assert cli.main(["serve", "--demo", "--no-browser", "--port", "9000"]) == 0
+    assert (ran["host"], ran["port"], ran["access_log"]) == ("127.0.0.1", 9000, False)
+    assert "http://127.0.0.1:9000/?token=" in capsys.readouterr().out
+    monkeypatch.setenv("TEL_PASSWORD", "short")
+    assert cli.main(["serve", "--lan", "--no-browser", "--dir", str(tmp_path / "a")]) == 1
+    monkeypatch.setenv("TEL_PASSWORD", "long enough")
+    assert cli.main(["serve", "--lan", "--no-browser", "--dir", str(tmp_path / "a")]) == 0
+    assert ran["host"] == "0.0.0.0"

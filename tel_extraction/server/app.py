@@ -1,5 +1,6 @@
 """Builds the web app."""
 
+from contextlib import asynccontextmanager
 from importlib.resources import files
 from pathlib import Path
 
@@ -8,8 +9,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from .. import __version__
+from .account import Account
+from .jobs import Jobs
 from .library import router as library
 from .security import Guard
+from .telegram_api import router as telegram_api
 
 ASSETS = {
     "index.html": "text/html; charset=utf-8",
@@ -33,11 +37,26 @@ def create_app(
     demo: bool = False,
     telegram_factory=None,
 ) -> FastAPI:
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.account = Account(telegram_factory)
+        app.state.jobs = Jobs(app.state.folder, app.state.account)
+        if not demo:
+            app.state.jobs.start()
+        try:
+            yield
+        finally:
+            await app.state.jobs.stop()
+            await app.state.account.close()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.folder = Path(folder)
+    app.state.demo = demo
     app.state.jobs = None
     app.add_middleware(Guard, token=token, password=password)
     app.include_router(library)
+    app.include_router(telegram_api)
 
     def local(request: Request) -> bool:
         return bool(request.client) and request.client.host in ("127.0.0.1", "::1")

@@ -31,7 +31,11 @@ BATCH = 50
 
 
 class ArchiveError(Exception):
-    """A problem to show to the user as it is."""
+    """A problem to show to the user as it is; `fa` is what the web app shows."""
+
+    def __init__(self, message: str, fa: str | None = None):
+        super().__init__(message)
+        self.fa = fa or message
 
 
 def parse_proxy(value: str | None) -> dict | None:
@@ -44,7 +48,10 @@ def parse_proxy(value: str | None) -> dict | None:
     except ValueError:
         port = None
     if parts.scheme not in ("socks5", "socks4", "http") or not parts.hostname or not port:
-        raise ArchiveError("The proxy must look like socks5://127.0.0.1:1080")
+        raise ArchiveError(
+            "The proxy must look like socks5://127.0.0.1:1080",
+            "نشانی پراکسی باید مثل socks5://127.0.0.1:1080 باشد.",
+        )
     proxy = {"proxy_type": parts.scheme, "addr": parts.hostname, "port": port, "rdns": True}
     if parts.username:
         proxy.update(username=unquote(parts.username), password=unquote(parts.password or ""))
@@ -58,16 +65,21 @@ def session_path() -> Path:
     return folder / "account"
 
 
-def make_client(proxy: str | None = None) -> TelegramClient:
-    api_id, api_hash = os.environ.get("TG_API_ID", ""), os.environ.get("TG_API_HASH", "")
+def make_client(proxy: str | None = None, saved: dict | None = None) -> TelegramClient:
+    saved = saved or {}
+    api_id = os.environ.get("TG_API_ID") or saved.get("api_id", "")
+    api_hash = os.environ.get("TG_API_HASH") or saved.get("api_hash", "")
     if not api_id.isdecimal() or not api_hash:
-        raise ArchiveError("Set TG_API_ID and TG_API_HASH first. Get them from https://my.telegram.org/apps")
+        raise ArchiveError(
+            "Set TG_API_ID and TG_API_HASH first. Get them from https://my.telegram.org/apps",
+            "اول api_id و api_hash را از my.telegram.org/apps بگیر و وارد کن.",
+        )
     # short waits asked by Telegram are slept through; longer ones stop the run, which can be resumed
     return TelegramClient(
         session_path(),
         int(api_id),
         api_hash,
-        proxy=parse_proxy(proxy or os.environ.get("TG_PROXY")),
+        proxy=parse_proxy(proxy or os.environ.get("TG_PROXY") or saved.get("proxy")),
         flood_sleep_threshold=300,
         receive_updates=False,
     )
@@ -85,12 +97,16 @@ async def find_chat(client, name: str):
         if isinstance(error, errors.FloodWaitError):
             raise
         raise ArchiveError(
-            f"Cannot open {name}. Check the name and that your account is a member."
+            f"Cannot open {name}. Check the name and that your account is a member.",
+            f"{name} باز نشد. نام را بررسی کن و ببین عضوش هستی.",
         ) from error
     if not isinstance(chat, types.Channel | types.Chat):
-        raise ArchiveError(f"{name} is not a channel or a group")
+        raise ArchiveError(f"{name} is not a channel or a group", f"{name} کانال یا گروه نیست.")
     if getattr(chat, "noforwards", False):
-        raise ArchiveError(f"The owner of {name} does not allow saving its content")
+        raise ArchiveError(
+            f"The owner of {name} does not allow saving its content",
+            f"صاحب {name} اجازه‌ی ذخیره‌ی محتوا را نمی‌دهد.",
+        )
     return chat
 
 
