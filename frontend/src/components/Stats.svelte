@@ -83,10 +83,10 @@
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.6rem; }
   .tiles div, section { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 0.7rem 1rem; }
   dt { color: var(--soft); font-size: 0.83rem; }
-  dd { margin: 0; font-size: 1.5rem; font-weight: 800; }
+  dd { margin: 0; font-size: 1.35rem; font-weight: 800; line-height: 1.6; }
   section { margin-bottom: 0.75rem; }
   .chart { display: flex; align-items: flex-end; gap: 2px; height: 11rem; border-bottom: 1px solid var(--line); margin-top: 0.4rem; }
-  .chart button { flex: 1; max-width: 2.5rem; height: 100%; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
+  .chart button { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
   .chart i { display: block; width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; }
   .chart button:hover i, .chart button:focus-visible i { opacity: 0.7; }
   .axis { display: flex; justify-content: space-between; }

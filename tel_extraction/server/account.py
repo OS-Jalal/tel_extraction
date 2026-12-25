@@ -25,7 +25,7 @@ def explain(error: BaseException) -> str:
     for kind, text in MESSAGES:
         if isinstance(error, kind):
             return text
-    if isinstance(error, ConnectionError | TimeoutError | OSError):
+    if isinstance(error, ConnectionError | TimeoutError | OSError | EOFError):
         return "ارتباط برقرار نشد. اینترنت یا پراکسی را بررسی کن."
     return f"خطا: {error}"
 

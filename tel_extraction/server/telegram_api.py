@@ -1,5 +1,6 @@
 """Signing in and syncing, from the page."""
 
+import logging
 from collections.abc import AsyncIterable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -11,6 +12,7 @@ from .. import config, telegram
 from .account import explain
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger(__name__)
 
 
 def enabled(request: Request) -> None:
@@ -31,7 +33,9 @@ Local = [Depends(this_computer)]
 async def attempt(action):
     try:
         return await action
-    except (telegram.ArchiveError, errors.RPCError, OSError, ValueError, TimeoutError) as error:
+    except Exception as error:  # the network and Telegram fail in many ways; each gets a message
+        if not isinstance(error, telegram.ArchiveError | errors.RPCError):
+            log.warning("Telegram request failed", exc_info=error)
         raise HTTPException(400, explain(error)) from error
 
 

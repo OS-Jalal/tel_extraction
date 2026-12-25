@@ -237,3 +237,17 @@ def test_demo_has_no_telegram(tmp_path):
         assert web.get("/api/telegram").json()["signed_in"] is False
         assert web.post("/api/jobs", json={"chat": "@sky"}).status_code == 409
         assert web.post("/api/telegram/code", json={"phone": "+98"}).status_code == 409
+
+
+@pytest.mark.parametrize("error", [asyncio.IncompleteReadError(b"", 8), RuntimeError("odd")])
+def test_a_broken_connection_is_explained_not_crashed(tmp_path, error):
+    class Broken(Account):
+        async def connect(self):
+            raise error
+
+    _, web = serve(tmp_path, Broken())
+    with web:
+        web.get(f"/?token={TOKEN}", follow_redirects=False)
+        web.post("/api/telegram/config", json={"api_id": "1", "api_hash": "a"})
+        response = web.post("/api/telegram/code", json={"phone": "+98"})
+        assert response.status_code == 400 and response.json()["detail"]
