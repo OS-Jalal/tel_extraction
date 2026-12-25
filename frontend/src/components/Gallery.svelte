@@ -30,6 +30,7 @@
   $effect(() => {
     const chat = app.chat;
     app.version;
+    app.fresh;
     untrack(() => load(chat));
   });
   function scrolled(event: Event) {

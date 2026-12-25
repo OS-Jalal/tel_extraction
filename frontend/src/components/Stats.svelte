@@ -15,6 +15,7 @@
   $effect(() => {
     const chat = app.chat;
     app.version;
+    app.fresh;
     untrack(() => {
       data().stats(chat).then((s) => (stats = s), fail);
       data().days({ chat }).then((d) => (days = d), fail);

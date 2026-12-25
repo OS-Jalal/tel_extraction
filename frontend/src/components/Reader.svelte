@@ -63,14 +63,36 @@
       from = to = '';
     });
   });
+  // the same question asked again as a new object must not move the reader
+  const asked = $derived(JSON.stringify(query));
   $effect(() => {
-    const q = query;
+    asked;
     app.version;
-    untrack(() => load(q));
+    untrack(() => load(query));
+  });
+  $effect(() => {
+    if (!app.fresh) return;
+    untrack(() => {
+      if (pinned) load(query);
+      // someone reading older messages keeps their place; newer ones load when they scroll down
+      else if (items.length && !newer) {
+        const last = items[items.length - 1];
+        newer = `${last.date}|${last.chat_id}|${last.id}`;
+      }
+    });
+  });
+  $effect(() => {
+    const updated = app.updated;
+    if (!updated) return;
+    untrack(() => {
+      items = items.map((m) => (m.chat_id === updated.chat_id && m.id === updated.id ? updated : m));
+      data().tags().then((result) => (tags = result), fail);
+    });
   });
   $effect(() => {
     const id = marked ? null : app.chat;
     app.version;
+    app.fresh;
     untrack(() => {
       data().days({ chat: id, marked }).then((result) => (allDays = result), fail);
       data().tags().then((result) => (tags = result), fail);
@@ -200,11 +222,6 @@
     clearTimeout(timer);
     timer = setTimeout(() => (text = typed.trim()), 250);
   }
-  /** After a mark changes, only that message is replaced, so the reader keeps their place. */
-  export function changed(updated: Message) {
-    items = items.map((m) => (m.chat_id === updated.chat_id && m.id === updated.id ? updated : m));
-    data().tags().then((result) => (tags = result), fail);
-  }
 </script>
 
 <div class={['reader', { 'rail-open': railOpen }]}>
@@ -258,7 +275,7 @@
         {#each groups as group, i (`${group[0].chat_id}:${group[0].id}`)}
           {const day = $derived(dayText(group[0].date))}
           {#if i === 0 || dayText(groups[i - 1][0].date) !== day}<h3 class="day">{day}</h3>{/if}
-          <MessageCard {group} search={text} showChat={app.chat === null || marked} onreply={reply} onchange={changed} />
+          <MessageCard {group} search={text} showChat={app.chat === null || marked} onreply={reply} />
         {:else}
           {#if !loading}
             <div class="empty">

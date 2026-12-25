@@ -21,7 +21,7 @@ def due(chats: list[dict], now: datetime) -> list[dict]:
     for chat in chats:
         if not chat["every_hours"]:
             continue
-        synced = chat["synced_at"]
+        synced = chat["synced_at"] and chat["synced_at"].replace("Z", "+00:00")  # for Python 3.10
         if not synced or now - datetime.fromisoformat(synced) >= timedelta(hours=chat["every_hours"]):
             result.append(chat)
     return result
@@ -77,7 +77,10 @@ class Jobs:
     def add(self, name: str, *, refresh: int = 0, retry: bool = False) -> dict:
         with Store(self.folder) as store:
             chats = store.chats()
-        known = next((c for c in chats if str(c["id"]) == name), None)
+        wanted = name.removeprefix("https://t.me/").removeprefix("@").lower()
+        known = next(
+            (c for c in chats if str(c["id"]) == name or (c["username"] or "").lower() == wanted), None
+        )
         chat_id = known["id"] if known else None
         if known and known["username"]:
             name = f"@{known['username']}"
@@ -98,6 +101,7 @@ class Jobs:
             "_name": name,
             "_refresh": refresh,
             "_retry": retry,
+            "_ended": None,
         }
         # finished jobs are only kept for a while
         self._jobs = [j for j in self._jobs if j["state"] in ACTIVE] + [
@@ -176,7 +180,7 @@ class Jobs:
                 self._set(job, state="waiting", wait_until=telegram.iso(until))
                 await self.sleep(error.seconds)
             except Exception as error:  # a failed job must not stop the queue
-                self._set(job, state="failed", error=explain(error))
+                self._set(job, state="failed", error=explain(error), _ended=time.monotonic())
                 return
 
     async def _schedule(self) -> None:
@@ -195,6 +199,10 @@ class Jobs:
         if chats and (await self.account.status())["signed_in"]:
             for chat in chats:
                 # a failed job is not tried again before an hour has passed
-                recent = [j for j in self._jobs if j["chat_id"] == chat["id"] and j["state"] == "failed"]
-                if not recent:
+                failed = (
+                    j
+                    for j in self._jobs
+                    if j["chat_id"] == chat["id"] and j["state"] == "failed"
+                )
+                if not any(time.monotonic() - j["_ended"] < 3600 for j in failed):
                     self.add(str(chat["id"]))

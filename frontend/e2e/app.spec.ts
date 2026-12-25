@@ -129,3 +129,26 @@ test('marks, notes, replies and the theme', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(problems).toEqual([]);
 });
+
+test('adding a note keeps the reader where they were', async ({ page }) => {
+  await page.goto(url);
+  await page.getByRole('button', { name: /رصدخانه‌ی محله/ }).first().click();
+  await expect(page.locator('article').first()).toBeVisible();
+  await page.getByRole('navigation', { name: 'ماه‌ها' }).getByRole('button').nth(2).click();
+  await page.waitForTimeout(500);
+  // the month jumped to starts at the top of the view; older messages wait above it
+  const shown = await page.locator('article').evaluateAll((all) => {
+    const top = all[0].parentElement!.parentElement!.getBoundingClientRect().top;
+    return all.find((a) => a.getBoundingClientRect().top >= top - 5)!.getAttribute('data-ids');
+  });
+  const card = page.locator(`article[data-ids="${shown}"]`);
+  await expect(card).toBeInViewport();
+  const id = shown;
+  await card.getByRole('button', { name: 'یادداشت و برچسب' }).click();
+  await page.getByRole('textbox', { name: 'یادداشت' }).fill('همین‌جا');
+  await page.getByRole('button', { name: 'ذخیره‌ی نشان' }).click();
+  const same = page.locator(`article[data-ids="${id}"]`);
+  await expect(same).toContainText('همین‌جا');
+  await page.waitForTimeout(500);
+  await expect(same).toBeInViewport();
+});

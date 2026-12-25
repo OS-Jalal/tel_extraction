@@ -146,3 +146,7 @@ def test_deleting_a_chat_removes_rows_and_files(store):
     assert not folder.exists()
     assert [c["id"] for c in store.chats()] == [B]
     assert store.page(Query(text="حذف"))["total"] == 0 and store.tags() == []
+
+
+def test_the_database_is_one_file_that_works_on_shared_folders(store):
+    assert store.db.execute("PRAGMA journal_mode").fetchone()[0] == "delete"

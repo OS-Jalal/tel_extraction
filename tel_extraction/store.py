@@ -153,7 +153,6 @@ class Store:
             with backup:
                 self.db.backup(backup)
             backup.close()
-        self.db.execute("PRAGMA journal_mode = WAL")  # lets the page be read while a sync writes
         self.db.isolation_level = None
         self.db.execute("BEGIN IMMEDIATE")
         try:

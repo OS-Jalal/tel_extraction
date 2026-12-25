@@ -251,3 +251,36 @@ def test_a_broken_connection_is_explained_not_crashed(tmp_path, error):
         web.post("/api/telegram/config", json={"api_id": "1", "api_hash": "a"})
         response = web.post("/api/telegram/code", json={"phone": "+98"})
         assert response.status_code == 400 and response.json()["detail"]
+
+
+def test_a_failed_scheduled_job_is_tried_again_after_an_hour(signed):
+    web, account, app = signed
+    with Store(app.state.folder) as store:
+        store.save_chat(CHAT_ID, CHAT.title, "sky")
+        store.chat_settings(CHAT_ID, media=True, max_size=None, every_hours=1)
+    jobs = app.state.jobs
+    web.portal.call(jobs.account.connect)
+    account.iter_messages = broken
+    web.portal.call(jobs.run_due)
+    wait(web, "failed")
+    web.portal.call(jobs.run_due)
+    assert len(jobs.list()) == 1
+    jobs._jobs[-1]["_ended"] -= 3601
+    web.portal.call(jobs.run_due)
+    wait(web, "failed")
+    assert len(jobs.list()) == 2
+
+
+async def broken(*_, **__):
+    raise OSError("no network")
+    yield
+
+
+def test_a_known_chat_added_by_name_is_busy_at_once(signed):
+    web, account, app = signed
+    with Store(app.state.folder) as store:
+        store.save_chat(CHAT_ID, CHAT.title, "sky")
+    account.gate = asyncio.Event()
+    for name in ("@Sky", "https://t.me/sky"):
+        assert web.post("/api/jobs", json={"chat": name}).json()["chat_id"] == CHAT_ID
+    assert len(web.get("/api/jobs").json()) == 1

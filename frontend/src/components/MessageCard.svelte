@@ -7,12 +7,11 @@
   import MediaView from './MediaView.svelte';
   import Rich from './Rich.svelte';
 
-  let { group, search, showChat, onreply, onchange }: {
+  let { group, search, showChat, onreply }: {
     group: Message[];
     search: string;
     showChat: boolean;
     onreply: (m: Message) => void;
-    onchange: (m: Message) => void;
   } = $props();
 
   const first = $derived(group[0]);
@@ -35,7 +34,7 @@
     try {
       if (target.mark) await api.removeMark(target.chat_id, target.id);
       else await api.setMark(target.chat_id, target.id, '', []);
-      onchange({ ...target, mark: target.mark ? null : { note: '', tags: [] } });
+      app.updated = { ...target, mark: target.mark ? null : { note: '', tags: [] } };
     } catch (error) {
       fail(error);
     }

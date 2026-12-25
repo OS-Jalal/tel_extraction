@@ -12,9 +12,10 @@
 
   async function save(remove: boolean) {
     try {
-      if (remove) await api.removeMark(message.chat_id, message.id);
-      else await api.setMark(message.chat_id, message.id, note.trim(), tags.split(/[,،]/).map((t) => t.trim()).filter(Boolean));
-      app.version++;
+      const mark = remove ? null : { note: note.trim(), tags: [...new Set(tags.split(/[,،]/).map((t) => t.trim()).filter(Boolean))] };
+      if (mark) await api.setMark(message.chat_id, message.id, mark.note, mark.tags);
+      else await api.removeMark(message.chat_id, message.id);
+      app.updated = { ...message, mark };
       close();
       notify(remove ? 'نشان برداشته شد.' : 'نشان ذخیره شد.');
     } catch (error) {

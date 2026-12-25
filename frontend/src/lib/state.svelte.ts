@@ -37,6 +37,10 @@ export const app = $state({
   theme: 'auto' as Theme,
   /** bumps when the archive changed and lists should load again */
   version: 0,
+  /** bumps when a sync brought something new; readers of old messages are not moved */
+  fresh: 0,
+  /** the message whose mark changed last; lists replace it where it is */
+  updated: null as Message | null,
 });
 
 export const chatOf = (id: number) => app.chats.find((c) => c.id === id);
@@ -89,7 +93,7 @@ function listen() {
     );
     app.jobs = jobs;
     if (finished.length) {
-      loadChats().then(() => app.version++, fail);
+      loadChats().then(() => app.fresh++, fail);
       for (const job of finished) if (job.state === 'done') notify(`ذخیره‌ی «${job.title}» تمام شد.`);
     }
   });
